@@ -1171,7 +1171,7 @@ var Boot = {
     Db.onSaveError = function (e) { Ui.msg(L.T('تعذر حفظ البيانات في المتصفح: ', 'The data could not be saved in the browser: ') + (e && e.message ? e.message : e)); };
     Store.persist();
     try { history.replaceState({ d: 0 }, ''); history.pushState({ d: 1 }, ''); } catch (e) { }
-    return Db.init().then(function () { return App.startSession(); }).then(function () {
+    return Lock.ensure().then(function () { return Db.init(); }).then(function () { return App.startSession(); }).then(function () {
       var s = document.getElementById('splash'); if (s && s.parentNode) s.parentNode.removeChild(s);
     }).catch(function (e) {
       console.error(e);

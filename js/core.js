@@ -1,7 +1,7 @@
-/* Sijna Web 1.0.0 - core (port of Sijna Mobile 1.0.3: L, Txt, Hijri, Sec, Db, Session, Prisoner, Photos, PrintLayout, Exchange).
+/* Sijna Web 1.1.0 - core (port of Sijna Mobile 1.0.3: L, Txt, Hijri, Sec, Db, Session, Prisoner, Photos, PrintLayout, Exchange).
  * Plain ES2017 (iOS 13 Safari, Chrome 109 / Win7). Everything stays on this device (IndexedDB). */
 'use strict';
-var APP_VERSION = '1.0.0', MOBILE_REF = '1.0.3';
+var APP_VERSION = '1.1.0', MOBILE_REF = '1.0.3';
 
 // ====================================================================== language
 var L = {

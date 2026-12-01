@@ -1,4 +1,4 @@
-/* Sijna Web 1.0.0 - simple, big-button UI (same look as Sijna Mobile) */
+/* Sijna Web 1.1.0 - simple, big-button UI (same look as Sijna Mobile) */
 :root { --navy: #102e5c; --accent: #1e5aaa; --gold: #d6ae4c; --bg: #eef2f7; --text: #1c2430; --grey: #687384; --red: #c0262d; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: rgba(0,0,0,0.05); }
 html, body { margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--text);
@@ -154,3 +154,12 @@ canvas.pimg { width: 134px; height: 172px; }
 .brow > *, .daterow > *, .photos > *, .r1 > *, .mrow > *, .dbar > * { margin-left: 4px !important; margin-right: 4px !important; }
 .check > *, .rrow > *, .bar > *, .ahead > * { margin-left: 4px; margin-right: 4px; }
 .radios > * { margin-left: 9px; margin-right: 9px; } .radios.col > * { margin-left: 0; margin-right: 0; }
+
+/* device activation lock (1.1.0) */
+.deviceid { font-family: Consolas, 'Courier New', monospace; font-size: 28px; font-weight: bold; letter-spacing: 2px; color: var(--navy); background: #fff;
+  border: 2px dashed var(--accent); border-radius: 10px; padding: 12px 8px; margin: 4px 0 6px; direction: ltr; unicode-bidi: isolate; user-select: all; -webkit-user-select: all; }
+.edit.codebox { font-family: Consolas, 'Courier New', monospace; font-size: 15px; text-align: left; word-break: break-all; }
+html[dir=rtl] .edit.codebox { text-align: left; }
+.lockstatus { min-height: 22px; margin: 8px 0; font-weight: bold; white-space: pre-line; }
+.lockstatus.bad { color: var(--red); } .lockstatus.good { color: #1d7a3a; }
+.lockpage .brow { gap: 8px; }
