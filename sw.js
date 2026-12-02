@@ -1,9 +1,9 @@
 /* Sijna Web service worker: every file is cached at install, the app then works fully offline. Nothing is sent anywhere. */
 'use strict';
-var CACHE = 'sijna-web-1.1.0';
+var CACHE = 'sijna-web-1.1.1';
 var ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'keygen.html', 'js/keygen.js', 'js/lockcore.js', 'js/lock.js', 'js/core.js', 'js/core2.js', 'js/print.js', 'js/ui.js', 'js/app.js',
+  'js/lockcore.js', 'js/lock.js', 'js/core.js', 'js/core2.js', 'js/print.js', 'js/ui.js', 'js/app.js',
   'lib/fflate.min.js', 'lib/sql-wasm.js', 'lib/sql-wasm-binary.js', 'lib/sql-asm.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png', 'icons/logo.jpg'
 ];
