@@ -203,10 +203,18 @@ var Crop = {
   open: function (src, cb) {
     var ov = Ui.el('div', 'overlay crop'), box = Ui.el('div', 'cropbox');
     ov.dir = L.rtl() ? 'rtl' : 'ltr';
-    box.appendChild(Ui.el('div', 'crophint', L.T('حرّك الإطار بإصبعك، وكبّر أو صغّر بإصبعين أو بالأزرار', 'Drag the frame; pinch or use the buttons to resize')));
+    box.appendChild(Ui.el('div', 'crophint', L.T('حرّك الإطار بإصبعك، وكبّر أو صغّر بإصبعين أو بالأزرار. «تحسين تلقائي» يضبط السطوع والتباين', 'Drag the frame; pinch or use the buttons to resize. «Auto enhance» sets brightness and contrast')));
     var area = Ui.el('div', 'croparea'), cv = Ui.el('canvas', 'cropcv');
     area.appendChild(cv); box.appendChild(area);
     var img = src, crop = null, view = { k: 1, ox: 0, oy: 0 };
+    // 1.2.0 brightness / contrast: the preview uses a small copy, OK applies it to the full picture
+    var adj = { b: 0, c: 0 }, small = null, disp = null, pend = false;
+    function makeSmall() { var k = Math.min(1, 1200 / Math.max(img.width, img.height)); small = k < 1 ? Photos.resizeCanvas(img, Math.round(img.width * k), Math.round(img.height * k)) : img; refresh(); }
+    function refresh() {
+      disp = adj.b === 0 && adj.c === 0 ? null : Photos.adjustCanvas(small, adj.b, adj.c);
+      draw();
+    }
+    function later() { if (pend) return; pend = true; (window.requestAnimationFrame || setTimeout)(function () { pend = false; refresh(); }); }
     function full() { var r = Photos.centerRect(img.width, img.height, Photos.RATIO); var k = 0.9; crop = { x: r.x + r.w * (1 - k) / 2, y: r.y + r.h * (1 - k) / 2, w: r.w * k, h: r.h * k }; }
     function clamp() {
       var maxW = Math.min(img.width, img.height * Photos.RATIO);
@@ -223,7 +231,7 @@ var Crop = {
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.fillStyle = '#1e1e1e'; g.fillRect(0, 0, W, H);
       var k = Math.min(W / img.width, H / img.height); view.k = k; view.ox = (W - img.width * k) / 2; view.oy = (H - img.height * k) / 2;
-      g.drawImage(img, view.ox, view.oy, img.width * k, img.height * k);
+      g.drawImage(disp || small || img, view.ox, view.oy, img.width * k, img.height * k);
       var x = view.ox + crop.x * k, y = view.oy + crop.y * k, w = crop.w * k, h = crop.h * k;
       g.fillStyle = 'rgba(0,0,0,0.55)';
       g.fillRect(0, 0, W, y); g.fillRect(0, y + h, W, H - y - h); g.fillRect(0, y, x, h); g.fillRect(x + w, y, W - x - w, h);
@@ -261,15 +269,39 @@ var Crop = {
     }
     Ui.on(cv, 'wheel', function (e) { e.preventDefault(); zoom(e.deltaY > 0 ? 1.08 : 0.92); });
     var bar = Ui.el('div', 'cropbar');
+    // brightness / contrast panel (hidden until "Brightness / contrast" or "Auto" is used)
+    var adjBox = Ui.el('div', 'adjbox');
+    adjBox.style.display = 'none';
+    function slider(label, key) {
+      var w = Ui.el('label', 'adjrow'), t = Ui.el('span', 'adjlbl', label), r = Ui.el('input', 'adjrange ' + key), v = Ui.el('span', 'adjval', '0');
+      r.type = 'range'; r.min = '-100'; r.max = '100'; r.step = '1'; r.value = '0'; r.dir = 'ltr';
+      Ui.on(r, 'input', function () { adj[key] = Math.round(Number(r.value) || 0); v.textContent = (adj[key] > 0 ? '+' : '') + adj[key]; later(); });
+      w.appendChild(t); w.appendChild(r); w.appendChild(v);
+      w._set = function (n) { r.value = String(n); v.textContent = (n > 0 ? '+' : '') + n; };
+      return w;
+    }
+    var sB = slider(L.T('السطوع', 'Brightness'), 'b'), sC = slider(L.T('التباين', 'Contrast'), 'c');
+    function setAdj(b, c) { adj.b = b; adj.c = c; sB._set(b); sC._set(c); refresh(); }
+    adjBox.appendChild(sB); adjBox.appendChild(sC);
+    adjBox.appendChild(Ui.row(Ui.button(L.T('إعادة الضبط', 'Reset'), false, function () { setAdj(0, 0); })));
+    bar.appendChild(adjBox);
     bar.appendChild(Ui.row(
-      Ui.button('↺', false, function () { img = Photos.rotateCanvas(img, 270); full(); draw(); }),
-      Ui.button('↻', false, function () { img = Photos.rotateCanvas(img, 90); full(); draw(); }),
+      Ui.button('↺', false, function () { img = Photos.rotateCanvas(img, 270); full(); makeSmall(); }),
+      Ui.button('↻', false, function () { img = Photos.rotateCanvas(img, 90); full(); makeSmall(); }),
       Ui.button('−', false, function () { zoom(0.85); }),
       Ui.button('+', false, function () { zoom(1.18); })));
+    var autoBtn = Ui.button(L.T('تحسين تلقائي', 'Auto enhance'), false, function () {
+      var a = Photos.autoAdjust(img, crop); adjBox.style.display = ''; setAdj(a.b, a.c);
+    });
+    autoBtn.className += ' autoadj';
+    var adjBtn = Ui.button(L.T('السطوع / التباين', 'Brightness / contrast'), false, function () { adjBox.style.display = adjBox.style.display === 'none' ? '' : 'none'; draw(); });
+    adjBtn.className += ' adjtoggle';
+    bar.appendChild(Ui.row(autoBtn, adjBtn));
     bar.appendChild(Ui.row(
       Ui.button(L.T('موافق', 'OK'), true, function () {
-        var out = Photos.crop(img, crop, Photos.FINAL_W, Photos.FINAL_H);
-        close(); cb(out, img);
+        var base = adj.b === 0 && adj.c === 0 ? img : Photos.adjustCanvas(img, adj.b, adj.c);
+        var out = Photos.crop(base, crop, Photos.FINAL_W, Photos.FINAL_H);
+        close(); cb(out, base);
       }),
       Ui.button(L.T('الغاء', 'Cancel'), false, function () { close(); })));
     box.appendChild(bar);
@@ -277,7 +309,7 @@ var Crop = {
     document.body.appendChild(ov);
     function close() { window.removeEventListener('resize', draw); if (ov.parentNode) ov.parentNode.removeChild(ov); }
     window.addEventListener('resize', draw);
-    full(); clamp();
+    full(); clamp(); makeSmall();
     setTimeout(draw, 30);
   }
 };
@@ -366,6 +398,8 @@ var Preview = {
   },
   print: function (doc) {
     Preview.pageStyle(doc);
+    // 1.2.0 audit log: who printed what and when (the print window itself cannot tell whether paper came out)
+    try { if (window.Db && Db.audit) { Db.audit('PRINT', (doc.title || '') + (doc.audit ? ' | ' + doc.audit : '')); Db.flush().catch(function () { }); } } catch (e) { }
     document.title = doc.title || 'Sijna';
     setTimeout(function () { try { window.print(); } catch (e) { Ui.msg(String(e)); } document.title = L.T('سجنى', 'Sijna'); }, 60);
   }

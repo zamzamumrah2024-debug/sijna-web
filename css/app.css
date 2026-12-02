@@ -108,6 +108,14 @@ canvas.pimg { width: 134px; height: 172px; }
 .cropcv { position: absolute; left: 0; top: 0; touch-action: none; }
 .camvideo { max-width: 100%; max-height: 100%; background: #000; }
 .cropbar { padding: 4px 8px 6px; } .cropbar .btn { min-height: 48px; }
+/* 1.2.0 brightness / contrast on the crop screen */
+.adjbox { color: #fff; padding: 2px 4px 4px; }
+.adjrow { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.adjlbl { flex: 0 0 auto; min-width: 74px; font-size: 15px; }
+.adjrange { flex: 1 1 auto; min-width: 0; height: 32px; accent-color: #ffd24a; }
+.adjval { flex: 0 0 auto; width: 44px; text-align: center; font-variant-numeric: tabular-nums; direction: ltr; }
+.cropbar .btn.autoadj, .cropbar .btn.adjtoggle { font-size: 15px; }
+@media (max-height: 560px) { .crophint { display: none; } .adjrow { min-height: 32px; } .cropbar .btn { min-height: 40px; } }
 /* splash */
 #splash { position: fixed; left: 0; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--bg); z-index: 4000; text-align: center; padding: 20px; }
 #splash img { width: 120px; height: 120px; object-fit: contain; } #splashText { margin-top: 14px; color: var(--navy); font-weight: bold; white-space: pre-line; }
@@ -163,3 +171,15 @@ html[dir=rtl] .edit.codebox { text-align: left; }
 .lockstatus { min-height: 22px; margin: 8px 0; font-weight: bold; white-space: pre-line; }
 .lockstatus.bad { color: var(--red); } .lockstatus.good { color: #1d7a3a; }
 .lockpage .brow { gap: 8px; }
+
+/* 1.2.0 audit log */
+.auditfilters .daterow { display: flex; gap: 8px; } .auditfilters .daterow .field { flex: 1 1 0; min-width: 0; }
+.aurow { background: #fff; border: 1px solid #d6deea; border-radius: 8px; padding: 8px 10px; margin: 0 0 6px; }
+.aurow .auhead { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.aurow .auact { font-weight: bold; color: var(--navy); }
+.aurow .auact.add { color: #1b7a2e; } .aurow .auact.del { color: #b3261e; } .aurow .auact.print { color: #6a3fa0; }
+.aurow .autime, .aurow .aupc { font-size: 13px; color: var(--grey); direction: ltr; unicode-bidi: isolate; }
+.aurow .autime.auhj { direction: inherit; }
+.aurow .auuser { font-size: 14px; }
+.aurow .audet { font-size: 14px; white-space: pre-wrap; word-break: break-word; margin-top: 2px; }
+.hijriopt .item.sel { border-color: var(--navy); font-weight: bold; }

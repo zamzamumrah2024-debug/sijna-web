@@ -1,7 +1,7 @@
-/* Sijna Web 1.1.0 - core (port of Sijna Mobile 1.0.3: L, Txt, Hijri, Sec, Db, Session, Prisoner, Photos, PrintLayout, Exchange).
+/* Sijna Web 1.2.0 - core (port of Sijna Mobile 1.0.3: L, Txt, Hijri, Sec, Db, Session, Prisoner, Photos, PrintLayout, Exchange).
  * Plain ES2017 (iOS 13 Safari, Chrome 109 / Win7). Everything stays on this device (IndexedDB). */
 'use strict';
-var APP_VERSION = '1.1.0', MOBILE_REF = '1.0.3';
+var APP_VERSION = '1.2.0', MOBILE_REF = '1.0.3';
 
 // ====================================================================== language
 var L = {
@@ -137,7 +137,12 @@ var Hijri = (function () {
   function dayOfHijri(y, m, d) { var r = YS[y - START]; for (var k = 1; k < m; k++) r += monthLength(y, k); return r + d - 1; }
   function valid(y, m, d) { return y >= MIN_YEAR && y <= MAX_YEAR && m >= 1 && m <= 12 && d >= 1 && d <= monthLength(y, m); }
   function todayEpochDay() { var c = new Date(); return epochDay(c.getFullYear(), c.getMonth() + 1, c.getDate()); }
-  function today() { var h = hijriOf(todayEpochDay()); return h || [1447, 1, 1]; }
+  // 1.2.0: administrator correction of -1 / 0 / +1 day (moon sighting vs. Umm al-Qura). hijriOf/dayOfHijri stay the pure
+  // Umm al-Qura table; the adjustment is applied to today's date and to every Hijri <-> Gregorian conversion of the app.
+  var adjust = 0;
+  function setAdjust(n) { n = parseInt(n, 10); adjust = n === 1 || n === -1 ? n : 0; return adjust; }
+  function adjHijri(day) { return hijriOf(day + adjust); }
+  function today() { var h = adjHijri(todayEpochDay()); return h || [1447, 1, 1]; }
   function parse(s) {
     if (s == null) return null;
     s = Txt.digits(s).trim().replace(/\\/g, '/');
@@ -177,8 +182,12 @@ var Hijri = (function () {
     normalize: function (s) { var h = parse(s); return h ? fmt(h[0], h[1], h[2]) : ''; },
     gregorianText: function (s) { var g = parseGregorian(s); return g ? gText(g[0], g[1], g[2]) : ''; },
     gregorianDisplay: function (iso) { var g = parseGregorian(iso); return g ? Txt.pad(g[2], 2) + '/' + Txt.pad(g[1], 2) + '/' + Txt.pad(g[0], 4) : ''; },
-    hijriToGregorianText: function (hj) { var h = parse(hj); if (!h) return ''; var g = fromEpochDay(dayOfHijri(h[0], h[1], h[2])); return gText(g[0], g[1], g[2]); },
-    gregorianToHijriText: function (gr) { var g = parseGregorian(gr); if (!g) return ''; var h = hijriOf(epochDay(g[0], g[1], g[2])); return h ? fmt(h[0], h[1], h[2]) : ''; },
+    hijriToGregorianText: function (hj) { var h = parse(hj); if (!h) return ''; var g = fromEpochDay(dayOfHijri(h[0], h[1], h[2]) - adjust); return gText(g[0], g[1], g[2]); },
+    gregorianToHijriText: function (gr) { var g = parseGregorian(gr); if (!g) return ''; var h = adjHijri(epochDay(g[0], g[1], g[2])); return h ? fmt(h[0], h[1], h[2]) : ''; },
+    setAdjust: setAdjust,
+    getAdjust: function () { return adjust; },
+    /** today's Hijri text for a given adjustment (used by the settings screen to preview each choice) */
+    todayTextWith: function (n) { var h = hijriOf(todayEpochDay() + (n === 1 || n === -1 ? n : 0)) || [1447, 1, 1]; return fmt(h[0], h[1], h[2]); },
     key: function (hj) { var h = parse(hj); return h ? Txt.pad(h[0], 4) + Txt.pad(h[1], 2) + Txt.pad(h[2], 2) : ''; },
     pad: Txt.pad
   };
@@ -692,6 +701,7 @@ var Db = (function () {
         Db.ensureColumn('users', 'print_imp', "TEXT NOT NULL DEFAULT 'N'");
         Db.ensureColumn('users', 'hidden', 'INTEGER NOT NULL DEFAULT 0');
         Db.ensureColumn('users', 'db_bak', "TEXT NOT NULL DEFAULT 'N'");
+        Hijri.setAdjust(Db.getSetting('HijriAdjust', '0'));
         var p = Promise.resolve();
         if (Txt.toInt(Db.scalar('SELECT COUNT(*) FROM users'), 0) === 0) p = p.then(Db.seed);
         return p.then(Db.migrateUsers2013).then(Db.migrateUsers2014).then(function () {
@@ -1189,7 +1199,49 @@ var Photos = (function () {
     g.translate(c.width / 2, c.height / 2); g.rotate(deg * Math.PI / 180); g.drawImage(src, -w / 2, -h / 2);
     return c;
   }
+  // ---- 1.2.0 brightness / contrast. b and c are -100..100 (0 = unchanged). Done with a lookup table on the pixels
+  // (canvas 'filter' is missing in older Safari). out = (v - 128) * f + 128 + b * 1.28, f = 2^(c / 50).
+  function clampAdj(n) { n = Math.round(Number(n) || 0); return Math.max(-100, Math.min(100, n)); }
+  function adjustLut(b, c) {
+    b = clampAdj(b); c = clampAdj(c);
+    var f = Math.pow(2, c / 50), lut = new Uint8ClampedArray(256);
+    for (var v = 0; v < 256; v++) lut[v] = Math.round((v - 128) * f + 128 + b * 1.28);
+    return lut;
+  }
+  /** a new canvas with brightness b / contrast c applied (the source canvas is not changed) */
+  function adjustCanvas(src, b, c) {
+    var out = document.createElement('canvas'); out.width = src.width; out.height = src.height;
+    var g = out.getContext('2d'); g.drawImage(src, 0, 0);
+    if (clampAdj(b) === 0 && clampAdj(c) === 0) return out;
+    var lut = adjustLut(b, c), STRIP = 256;
+    for (var y = 0; y < out.height; y += STRIP) { // strips keep the memory use low for big pictures
+      var h = Math.min(STRIP, out.height - y), id = g.getImageData(0, y, out.width, h), d = id.data;
+      for (var i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
+      g.putImageData(id, 0, y);
+    }
+    return out;
+  }
+  /** automatic levels: looks at the brightness inside rect r (source pixels, e.g. the crop frame) and returns
+   *  {b, c} that stretch the 1 % .. 99 % range to the full range (contrast is limited so faces do not burn out) */
+  function autoAdjust(src, r) {
+    r = r || { x: 0, y: 0, w: src.width, h: src.height };
+    var x = Math.max(0, Math.floor(r.x)), y = Math.max(0, Math.floor(r.y));
+    var w = Math.max(1, Math.min(src.width - x, Math.round(r.w))), h = Math.max(1, Math.min(src.height - y, Math.round(r.h)));
+    var k = Math.min(1, 400 / Math.max(w, h)), sw = Math.max(1, Math.round(w * k)), sh = Math.max(1, Math.round(h * k));
+    var c = document.createElement('canvas'); c.width = sw; c.height = sh;
+    var g = c.getContext('2d'); g.drawImage(src, x, y, w, h, 0, 0, sw, sh);
+    var d = g.getImageData(0, 0, sw, sh).data, hist = new Array(256), n = 0, i;
+    for (i = 0; i < 256; i++) hist[i] = 0;
+    for (i = 0; i < d.length; i += 4) { hist[Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2])]++; n++; }
+    var lo = 0, hi = 255, acc = 0, cut = n * 0.01;
+    for (i = 0; i < 256; i++) { acc += hist[i]; if (acc > cut) { lo = i; break; } }
+    acc = 0; for (i = 255; i >= 0; i--) { acc += hist[i]; if (acc > cut) { hi = i; break; } }
+    if (hi - lo < 8) return { b: 0, c: 0 }; // flat picture: nothing sensible to stretch
+    var f = Math.min(2.5, Math.max(0.8, 255 / (hi - lo))), mid = (lo + hi) / 2;
+    return { b: clampAdj((128 - mid) * f / 1.28), c: clampAdj(50 * Math.log(f) / Math.LN2) };
+  }
   return {
+    adjustLut: adjustLut, adjustCanvas: adjustCanvas, autoAdjust: autoAdjust,
     FINAL_W: FINAL_W, FINAL_H: FINAL_H, RATIO: RATIO, ORIGINAL_MAX: ORIGINAL_MAX,
     rel: rel, clean: clean, rooted: rooted, finalKey: finalKey, originalKey: originalKey, thumbKey: thumbKey, putBlob: putBlob,
     canvasBlob: canvasBlob, resizeCanvas: resizeCanvas, limitCanvas: limitCanvas, rotateCanvas: rotateCanvas, loadImage: loadImage,

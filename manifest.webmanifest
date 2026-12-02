@@ -1,7 +1,7 @@
 {
   "name": "سجنى - نظام تصوير السجناء (Sijna Web)",
   "short_name": "Sijna",
-  "description": "Sijna Web 1.1.0 - Prisoner Photography System, works offline; data stays on this device.",
+  "description": "Sijna Web 1.2.0 - Prisoner Photography System, works offline; data stays on this device.",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "./index.html",

@@ -1,6 +1,6 @@
 /* Sijna Web service worker: every file is cached at install, the app then works fully offline. Nothing is sent anywhere. */
 'use strict';
-var CACHE = 'sijna-web-1.1.1';
+var CACHE = 'sijna-web-1.2.0';
 var ASSETS = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/lockcore.js', 'js/lock.js', 'js/core.js', 'js/core2.js', 'js/print.js', 'js/ui.js', 'js/app.js',
@@ -23,7 +23,9 @@ self.addEventListener('fetch', function (e) {
   e.respondWith(caches.open(CACHE).then(function (c) {
     return c.match(req, { ignoreSearch: true }).then(function (hit) {
       if (hit) return hit;
-      if (req.mode === 'navigate') return c.match('index.html').then(function (idx) { return idx || fetch(req); });
+      // 1.2.0: a page that is not part of the app (not cached) is asked from the server first; only when the device is
+      // offline (or the server cannot be reached) the app itself is shown instead
+      if (req.mode === 'navigate') return fetch(req).catch(function () { return c.match('index.html').then(function (idx) { if (idx) return idx; throw new Error('offline'); }); });
       return fetch(req).then(function (res) { if (res && res.ok && res.type === 'basic') c.put(req, res.clone()); return res; });
     });
   }).catch(function () { return fetch(req); }));

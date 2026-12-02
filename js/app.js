@@ -497,9 +497,9 @@ PrisonerForm.prototype.doSave = function (hints) {
     return w.then(function () {
       [[Db.NATION, 'nat_code'], [Db.CHARGE, 'sudi_desc'], [Db.ARREST, 'sid_code'], [Db.JOB, 'jop_code'], [Db.CITY, 'city_code'], [Db.EYE, 'eye_code'], [Db.HAIR, 'hier_code']]
         .forEach(function (x) { if (Session.canAddDefs()) Db.ensureName(x[0], p.get(x[1])); });
-      var wasNew = p.id === 0;
+      var wasNew = p.id === 0, changes = wasNew ? '' : self.changedFields();
       p.save();
-      Db.audit(wasNew ? 'ADD_PRISONER' : 'EDIT_PRISONER', p.year() + '/' + p.number() + ' ' + p.fullName());
+      Db.audit(wasNew ? 'ADD_PRISONER' : 'EDIT_PRISONER', p.year() + '/' + p.number() + ' ' + p.fullName() + (changes ? ' | ' + changes : ''));
       return Db.flush().then(function () { return wasNew; });
     });
   }, function () {
@@ -513,6 +513,19 @@ PrisonerForm.prototype.doSave = function (hints) {
     Ui.msg(msg, L.T('الحفظ', 'Save'));
     App.render(true);
   });
+};
+/** 1.2.0 audit: names of the fields that differ from the stored record (labels as shown on the form) */
+PrisonerForm.prototype.changedFields = function () {
+  var self = this, p = this.p, old = null, out = [];
+  try { old = p.id ? Prisoner.load(p.id) : null; } catch (e) { old = null; }
+  function labelOf(input, fallback) { var f = input && input.closest ? input.closest('.field') : null, l = f ? f.querySelector('.flabel') : null; return l && l.textContent.trim() ? l.textContent.trim() : fallback; }
+  if (old) {
+    Object.keys(this.f).forEach(function (col) { if (old.get(col) !== p.get(col)) out.push(labelOf(self.f[col], col)); });
+    Object.keys(this.d).forEach(function (k) { var c = k.split('|'); if (old.get(c[0]) !== p.get(c[0]) || old.get(c[1]) !== p.get(c[1])) out.push(labelOf(self.d[k].h, c[0])); });
+  }
+  if (this.front) out.push(L.T('الصورة الامامية', 'front photo'));
+  if (this.side) out.push(L.T('الصورة الجانبية', 'side photo'));
+  return out.length ? L.T('الحقول المعدلة: ', 'changed: ') + out.join(L.T('، ', ', ')) : '';
 };
 PrisonerForm.prototype.del = function () {
   var p = this.p;
@@ -782,6 +795,8 @@ SettingsScreen.prototype.build = function () {
   if (admin || Session.canOpenYear()) l.appendChild(Ui.button(L.T('السنوات', 'Years'), true, go(YearsScreen)));
   if (admin || Session.canAddDefs()) l.appendChild(Ui.button(L.T('تعريفات', 'Definitions'), true, go(DefinitionsScreen)));
   if (admin || Session.canDelete()) l.appendChild(Ui.button(L.T('استعادة سجين محذوف', 'Restore deleted prisoner'), true, function () { App.show(new RecordsScreen(true, false)); }));
+  if (admin) l.appendChild(Ui.button(L.T('سجل العمليات', 'Audit log'), true, go(AuditScreen)));
+  if (admin) l.appendChild(Ui.button(L.T('تعديل التاريخ الهجري', 'Hijri date adjustment'), true, go(HijriAdjustScreen)));
   if (Session.canChangePass()) l.appendChild(Ui.button(u.isAdmin() ? L.T('تغير كلمة مرور مدير النظام', 'Change administrator password') : L.T('تغير كلمة المرور', 'Change password'), false, go(ChangePasswordScreen)));
   if (!u.isTech()) l.appendChild(Ui.button(L.T('دخول مدير النظام', 'Admin login'), false, adminLoginDialog));
   l.appendChild(Ui.button(L.english ? 'عربي' : 'English', false, App.toggleLanguage));
@@ -1187,4 +1202,136 @@ var Boot = {
     box.appendChild(Ui.button(L.T('إعادة التحميل', 'Reload'), true, function () { location.reload(); }));
     ov.appendChild(box); document.body.appendChild(ov);
   }
+};
+
+// ====================================================================== 1.2.0 audit log (administrator only)
+var AUDIT_GROUPS = [
+  { ar: 'كل العمليات', en: 'All actions', acts: null },
+  { ar: 'إضافة سجين', en: 'Added records', acts: ['ADD_PRISONER'] },
+  { ar: 'تعديل سجين', en: 'Edited records', acts: ['EDIT_PRISONER'] },
+  { ar: 'حذف سجين', en: 'Deleted records', acts: ['DELETE_PRISONER', 'PURGE_PRISONER'] },
+  { ar: 'استعادة سجين محذوف', en: 'Restored records', acts: ['RESTORE_PRISONER'] },
+  { ar: 'الطباعة', en: 'Printing', acts: ['PRINT', 'PRINT_POSTCARD', 'PDF'] },
+  { ar: 'الدخول والخروج', en: 'Sign-in / sign-out', acts: ['LOGIN', 'ADMIN_LOGIN', 'LOGOUT'] },
+  { ar: 'المستخدمون وكلمات المرور', en: 'Users and passwords', acts: ['ADD_USER', 'EDIT_USER', 'DELETE_USER', 'RESET_PASSWORD', 'CHANGE_PASSWORD', 'REPLACE_OLD_USER', 'USERS_MIGRATION'] },
+  { ar: 'النسخ الاحتياطي وتبادل البيانات', en: 'Backup and data exchange', acts: ['BACKUP', 'AUTO_BACKUP', 'BACKUP_COPY', 'RESTORE', 'EXPORT', 'EXPORT_TO_PC', 'IMPORT_OTHER_PC', 'IMPORT_EXTERNAL_BASIC', 'IMPORT_EXTERNAL_CHARGES', 'LEGACY_MIGRATION'] },
+  { ar: 'الإعدادات والسنوات', en: 'Settings and years', acts: ['HIJRI_ADJUST', 'BRANCH_INFO', 'OWNERSHIP_NOTICE', 'PRINT_DESIGN', 'PRINT_DESIGN_HEADER', 'PRINT_DESIGN_IMPORT', 'PRINT_DESIGN_RESET', 'DEFINITIONS', 'LOCATIONS', 'LANGUAGE',
+    'ADD_YEAR', 'DEFAULT_YEAR', 'CLOSE_YEAR', 'REOPEN_YEAR', 'DELETE_YEAR', 'KIOSK_ON', 'KIOSK_OFF', 'KIOSK_EXIT_BY'] }
+];
+var AUDIT_NAMES = {
+  ADD_PRISONER: ['إضافة سجين', 'Record added'], EDIT_PRISONER: ['تعديل سجين', 'Record edited'], DELETE_PRISONER: ['حذف سجين', 'Record deleted'],
+  PURGE_PRISONER: ['حذف نهائي لسجين', 'Record deleted permanently'], RESTORE_PRISONER: ['استعادة سجين', 'Record restored'],
+  PRINT: ['طباعة', 'Printed'], PRINT_POSTCARD: ['طباعة بطاقة بريدية', 'Postcard printed'], PDF: ['حفظ PDF', 'Saved as PDF'],
+  LOGIN: ['تسجيل دخول', 'Signed in'], ADMIN_LOGIN: ['دخول مدير النظام', 'Administrator sign-in'], LOGOUT: ['تسجيل خروج', 'Signed out'],
+  ADD_USER: ['إضافة مستخدم', 'User added'], EDIT_USER: ['تعديل مستخدم', 'User edited'], DELETE_USER: ['حذف مستخدم', 'User deleted'],
+  RESET_PASSWORD: ['إعادة تعيين كلمة المرور', 'Password reset'], CHANGE_PASSWORD: ['تغيير كلمة المرور', 'Password changed'],
+  BACKUP: ['نسخة احتياطية', 'Backup'], AUTO_BACKUP: ['نسخة احتياطية تلقائية', 'Automatic backup'], RESTORE: ['استرجاع نسخة احتياطية', 'Backup restored'],
+  EXPORT_TO_PC: ['إرسال للكمبيوتر', 'Sent to the PC'], IMPORT_OTHER_PC: ['استلام بيانات', 'Data received'],
+  HIJRI_ADJUST: ['تعديل التاريخ الهجري', 'Hijri date adjustment'], BRANCH_INFO: ['معلومات الشعبة', 'Branch info'],
+  ADD_YEAR: ['إضافة سنة', 'Year added'], DEFAULT_YEAR: ['سنة افتراضية', 'Default year'], CLOSE_YEAR: ['اغلاق سنة', 'Year closed'], REOPEN_YEAR: ['اعادة فتح سنة', 'Year re-opened'], DELETE_YEAR: ['حذف سنة', 'Year deleted']
+};
+function auditName(a) { var n = AUDIT_NAMES[a]; return n ? L.T(n[0], n[1]) : a; }
+function auditClass(a) { return /^(ADD_PRISONER|RESTORE_PRISONER)$/.test(a) ? 'add' : (/^(DELETE_|PURGE_)/.test(a) ? 'del' : (/^(PRINT|PDF)/.test(a) && a.indexOf('PRINT_DESIGN') < 0 ? 'print' : '')); }
+function isoDate(s) { var g = Hijri.parseGregorian(s || ''); return g ? Txt.pad(g[0], 4) + '-' + Txt.pad(g[1], 2) + '-' + Txt.pad(g[2], 2) : ''; }
+
+function AuditScreen() { this.flt = { group: 0, user: '', from: '', to: '', text: '' }; this.limit = 200; }
+AuditScreen.prototype.title = function () { return L.T('سجل العمليات', 'Audit log'); };
+AuditScreen.prototype.where = function () {
+  var f = this.flt, w = [], a = [], g = AUDIT_GROUPS[f.group] || AUDIT_GROUPS[0];
+  if (g.acts) { w.push('action IN (' + g.acts.map(function () { return '?'; }).join(',') + ')'); a = a.concat(g.acts); }
+  if (f.user) { w.push('user_code=? COLLATE NOCASE'); a.push(f.user); }
+  var from = isoDate(f.from), to = isoDate(f.to);
+  if (from) { w.push('time>=?'); a.push(from + ' 00:00:00'); }
+  if (to) { w.push('time<=?'); a.push(to + ' 23:59:59'); }
+  var t = Txt.digits(f.text || '').trim();
+  if (t) { var like = '%' + t.replace(/[%_\\]/g, '\\$&') + '%'; w.push("(IFNULL(details,'') LIKE ? ESCAPE '\\' OR action LIKE ? ESCAPE '\\' OR IFNULL(pc,'') LIKE ? ESCAPE '\\')"); a.push(like, like, like); }
+  return { sql: w.length ? ' WHERE ' + w.join(' AND ') : '', args: a };
+};
+AuditScreen.prototype.rows = function (limit) {
+  var q = this.where();
+  return Db.query.apply(null, ['SELECT id,time,user_code,pc,action,details FROM audit_log' + q.sql + ' ORDER BY time DESC, id DESC' + (limit ? ' LIMIT ' + (limit | 0) : '')].concat(q.args));
+};
+AuditScreen.prototype.count = function () { var q = this.where(); return Txt.toInt(Db.scalar.apply(null, ['SELECT COUNT(*) FROM audit_log' + q.sql].concat(q.args)), 0); };
+AuditScreen.prototype.build = function () {
+  var self = this, l = Ui.page(), f = this.flt;
+  if (!Session.isAdmin()) { l.appendChild(Ui.label(L.T('غير مصرح: يلزم حساب مدير النظام', 'Not allowed: an administrator account is needed'), 'grey')); return l; }
+  var box = Ui.el('div', 'auditfilters');
+  var grp = Ui.spinner(AUDIT_GROUPS.map(function (g) { return L.T(g.ar, g.en); }), f.group);
+  var users = [''].concat(Db.query("SELECT DISTINCT user_code AS u FROM audit_log WHERE IFNULL(user_code,'')<>'' ORDER BY user_code COLLATE NOCASE").map(function (r) { return r.u; }));
+  var usel = Ui.spinner(users.map(function (u) { return u === '' ? L.T('كل المستخدمين', 'All users') : u; }), Math.max(0, users.indexOf(f.user)));
+  var from = Ui.el('input', 'edit ltr auditfrom'), to = Ui.el('input', 'edit ltr auditto'), text = Ui.edit(f.text, false, false);
+  from.type = 'date'; to.type = 'date'; from.dir = 'ltr'; to.dir = 'ltr'; from.value = isoDate(f.from); to.value = isoDate(f.to);
+  text.className += ' audittext';
+  box.appendChild(Ui.field(L.T('نوع العملية', 'Action'), grp));
+  box.appendChild(Ui.field(L.T('المستخدم', 'User'), usel));
+  var dr = Ui.el('div', 'daterow');
+  dr.appendChild(Ui.field(L.T('من تاريخ (ميلادي)', 'From (Gregorian)'), from)); dr.appendChild(Ui.field(L.T('الى تاريخ (ميلادي)', 'To (Gregorian)'), to));
+  box.appendChild(dr);
+  box.appendChild(Ui.field(L.T('بحث (رقم السجين، الاسم، التفاصيل)', 'Search (prisoner no., name, details)'), text));
+  l.appendChild(box);
+  var cnt = Ui.el('div', 'count'), list = Ui.el('div', 'aulist'), moreBtn = Ui.button(L.T('عرض المزيد', 'Show more'), false, function () { self.limit += 200; fill(); });
+  l.appendChild(Ui.row(Ui.button(L.T('مسح عوامل التصفية', 'Clear filters'), false, function () { self.flt = { group: 0, user: '', from: '', to: '', text: '' }; self.limit = 200; App.render(true); }),
+    Ui.button(L.T('طباعة السجل', 'Print log'), false, function () { self.print(); })));
+  l.appendChild(cnt); l.appendChild(list); l.appendChild(moreBtn);
+  function fill() {
+    var total = self.count(), rows = self.rows(self.limit);
+    cnt.textContent = L.T('عدد العمليات: ', 'Entries: ') + total + (rows.length < total ? L.T('  (المعروض ', '  (showing ') + rows.length + ')' : '');
+    list.innerHTML = '';
+    if (!rows.length) list.appendChild(Ui.label(L.T('لا توجد عمليات مطابقة', 'No matching entries'), 'grey'));
+    var frag = document.createDocumentFragment();
+    rows.forEach(function (r) {
+      var row = Ui.el('div', 'aurow'), head = Ui.el('div', 'auhead');
+      var hj = Hijri.gregorianToHijriText(String(r.time || '').substring(0, 10));
+      head.appendChild(Ui.el('span', 'auact ' + auditClass(r.action), auditName(r.action)));
+      head.appendChild(Ui.el('span', 'auuser', L.T('المستخدم: ', 'User: ') + (r.user_code || '-')));
+      head.appendChild(Ui.el('span', 'autime', r.time || ''));
+      if (hj) { var hs = Ui.el('span', 'autime auhj', hj + L.T(' هـ', ' AH')); hs.dir = L.rtl() ? 'rtl' : 'ltr'; head.appendChild(hs); }
+      row.appendChild(head);
+      if (!Txt.empty(r.details)) row.appendChild(Ui.el('div', 'audet', r.details));
+      if (!Txt.empty(r.pc)) row.appendChild(Ui.el('div', 'aupc', r.pc));
+      frag.appendChild(row);
+    });
+    list.appendChild(frag);
+    moreBtn.style.display = rows.length < total ? '' : 'none';
+  }
+  var timer = null;
+  function changed() { f.group = grp.selectedIndex; f.user = users[usel.selectedIndex] || ''; f.from = from.value; f.to = to.value; f.text = text.value; self.limit = 200; fill(); }
+  Ui.on(grp, 'change', changed); Ui.on(usel, 'change', changed); Ui.on(from, 'change', changed); Ui.on(to, 'change', changed);
+  Ui.on(from, 'input', changed); Ui.on(to, 'input', changed);
+  Ui.on(text, 'input', function () { clearTimeout(timer); timer = setTimeout(changed, 250); });
+  fill();
+  return l;
+};
+AuditScreen.prototype.print = function () {
+  var rows = this.rows(5000).map(function (r) { return { time: r.time, user_code: r.user_code, action: auditName(r.action), details: r.details || '' }; });
+  var g = AUDIT_GROUPS[this.flt.group] || AUDIT_GROUPS[0], sub = L.T(g.ar, g.en) + (this.flt.user ? '  •  ' + this.flt.user : '')
+    + (isoDate(this.flt.from) ? '  •  ' + L.T('من ', 'from ') + isoDate(this.flt.from) : '') + (isoDate(this.flt.to) ? '  •  ' + L.T('الى ', 'to ') + isoDate(this.flt.to) : '');
+  App.showDoc(Reports.table(L.T('سجل العمليات', 'Audit log'), sub, rows, [{ key: '#', caption: '#', weight: 5 }, { key: 'time', caption: L.T('الوقت', 'Time'), weight: 20 },
+    { key: 'user_code', caption: L.T('المستخدم', 'User'), weight: 14 }, { key: 'action', caption: L.T('العملية', 'Action'), weight: 18 }, { key: 'details', caption: L.T('التفاصيل', 'Details'), weight: 43 }]));
+};
+
+// ====================================================================== 1.2.0 Hijri date adjustment (administrator only)
+function HijriAdjustScreen() { }
+HijriAdjustScreen.prototype.title = function () { return L.T('تعديل التاريخ الهجري', 'Hijri date adjustment'); };
+HijriAdjustScreen.prototype.build = function () {
+  var l = Ui.page(), cur = Hijri.getAdjust();
+  if (!Session.isAdmin()) { l.appendChild(Ui.label(L.T('غير مصرح: يلزم حساب مدير النظام', 'Not allowed: an administrator account is needed'), 'grey')); return l; }
+  l.appendChild(Ui.label(L.T('يُستخدم تقويم أم القرى. إذا اختلف التاريخ الهجري المعتمد لديكم بيوم (رؤية الهلال)، اختر التعديل المناسب. يطبق التعديل على تاريخ اليوم وعلى تحويل التواريخ بين الهجري والميلادي في هذا الجهاز، ولا يغير السجلات المحفوظة.',
+    'Sijna uses the Umm al-Qura calendar. If your official Hijri date differs by one day (moon sighting), choose the correction. It applies to today\'s date and to every Hijri / Gregorian conversion on this device; saved records are not changed.'), 'text'));
+  l.appendChild(Ui.label(L.T('التاريخ الميلادي اليوم: ', 'Gregorian date today: ') + Hijri.gregorianDisplay(Hijri.todayGregorian()), 'b'));
+  var opts = Ui.el('div', 'hijriopt');
+  [[-1, L.T('يوم واحد قبل (−1)', 'One day earlier (−1)')], [0, L.T('بدون تعديل (أم القرى)', 'No correction (Umm al-Qura)')], [1, L.T('يوم واحد بعد (+1)', 'One day later (+1)')]].forEach(function (o) {
+    var t = Ui.item((o[0] === cur ? '✔ ' : '') + o[1] + '\n' + L.T('التاريخ الهجري اليوم: ', 'Hijri date today: ') + Hijri.todayTextWith(o[0]) + L.T(' هـ', ' AH'), function () {
+      if (o[0] === Hijri.getAdjust()) return;
+      Db.setSetting('HijriAdjust', o[0] === 0 ? null : String(o[0]));
+      Hijri.setAdjust(o[0]);
+      Db.audit('HIJRI_ADJUST', (o[0] > 0 ? '+' : '') + o[0] + ' -> ' + Hijri.todayText());
+      Db.flush();
+      Ui.msg(L.T('تم الحفظ. التاريخ الهجري اليوم: ', 'Saved. Hijri date today: ') + Hijri.todayText() + L.T(' هـ', ' AH'), null, function () { App.render(true); });
+    }, 'card' + (o[0] === cur ? ' sel' : ''));
+    t.setAttribute('data-adj', String(o[0]));
+    opts.appendChild(t);
+  });
+  l.appendChild(opts);
+  return l;
 };

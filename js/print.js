@@ -341,11 +341,18 @@ var Reports = (function () {
   function photo(p, front) { return Photos.finalUrl(p, front); }
   function fieldLine(f, v) { var label = f.label(); return label.length === 0 ? v : (L.english ? label + ': ' + v : ': ' + label + ' ' + v); }
 
+  /** 1.2.0 audit: "1448/12, 1448/15 ..." of the printed records (each once) */
+  function refsOf(list) {
+    var seen = {}, out = [];
+    (list || []).forEach(function (p) { if (!p) return; var k = p.year() + '/' + p.number(); if (!seen[k]) { seen[k] = 1; out.push(k); } });
+    var more = out.length > 30 ? ' … (+' + (out.length - 30) + ')' : '';
+    return out.slice(0, 30).join(', ') + more;
+  }
   var R = {
-    value: value,
+    value: value, refsOf: refsOf,
     photoCard: function (p, lay0) {
       var lay = lay0 || PrintLayout.get(PrintLayout.PHOTO_CARD), d = new Doc();
-      d.title = L.T('صور السجين', 'Prisoner photos') + ' ' + p.number(); d.layout = lay; d.landscape = lay.isLandscape(0);
+      d.title = L.T('صور السجين', 'Prisoner photos') + ' ' + p.number(); d.audit = refsOf([p]) + ' ' + p.fullName(); d.layout = lay; d.landscape = lay.isLandscape(0);
       d.pages.push(function (pg) {
         var y = pg.header(titleOf(lay, ''));
         var pw = lay.photoW, ph = lay.photoH, gap = lay.photoGap, px = (pg.W - (2 * pw + gap)) / 2;
@@ -374,7 +381,7 @@ var Reports = (function () {
     },
     postcardPrint: function (list, title, lay0) {
       var lay = lay0 || PrintLayout.get(PrintLayout.POSTCARD), d = new Doc();
-      d.title = title; d.layout = lay; d.landscape = true; d.postcard = true;
+      d.title = title; d.audit = refsOf(list); d.layout = lay; d.landscape = true; d.postcard = true;
       var fields = plain(lay, 999);
       var cols = Math.max(1, Math.min(PrintLayout.MAX_CARD_COLS, lay.cardCols)), rws = Math.max(1, Math.min(PrintLayout.MAX_CARD_ROWS, lay.cardRows));
       var per = cols * rws, footer = !Txt.empty(L.english ? lay.footerEn : lay.footerAr);
@@ -413,7 +420,7 @@ var Reports = (function () {
     },
     multiPhoto: function (list) {
       var lay = PrintLayout.get(PrintLayout.MULTI_PHOTO), d = new Doc();
-      d.title = L.T('طباعة متعددة لصور السجناء', 'Multiple photo print'); d.layout = lay; d.landscape = lay.isLandscape(0);
+      d.title = L.T('طباعة متعددة لصور السجناء', 'Multiple photo print'); d.audit = refsOf(list); d.layout = lay; d.landscape = lay.isLandscape(0);
       var fields = plain(lay, 999);
       for (var start = 0; start < Math.max(1, list.length); start += 6) {
         (function (chunk) {
@@ -442,7 +449,7 @@ var Reports = (function () {
     },
     letter: function (p, notes) {
       var lay = PrintLayout.get(PrintLayout.LETTER), d = new Doc();
-      d.title = L.T('خطاب تعميم', 'Circular letter') + ' ' + p.number(); d.layout = lay; d.landscape = lay.isLandscape(0);
+      d.title = L.T('خطاب تعميم', 'Circular letter') + ' ' + p.number(); d.audit = refsOf([p]) + ' ' + p.fullName(); d.layout = lay; d.landscape = lay.isLandscape(0);
       var g = groups(lay);
       d.pages.push(function (pg) {
         var y = pg.header(titleOf(lay, ''));
@@ -479,7 +486,7 @@ var Reports = (function () {
     },
     details: function (list) {
       var lay = PrintLayout.get(PrintLayout.DETAILS), d = new Doc();
-      d.title = L.T('بيانات سجين', 'Prisoner data'); d.layout = lay; d.landscape = lay.isLandscape(0);
+      d.title = L.T('بيانات سجين', 'Prisoner data'); d.audit = refsOf(list); d.layout = lay; d.landscape = lay.isLandscape(0);
       var g = groups(lay);
       list.forEach(function (p) {
         d.pages.push(function (pg) {
@@ -503,7 +510,7 @@ var Reports = (function () {
     },
     table: function (title, subtitle, t, cols) {
       var lay = PrintLayout.get(PrintLayout.TABLE), d = new Doc();
-      d.title = title; d.layout = lay; d.landscape = lay.isLandscape(cols.length);
+      d.title = title; d.audit = (t ? t.length : 0) + ' rows'; d.layout = lay; d.landscape = lay.isLandscape(cols.length);
       var rowH = 7 * lay.bodyScale(), head = titleOf(lay, title), total = false, totalLabel = '';
       lay.fields.forEach(function (f) { if (f.key === 'total') { total = f.show; totalLabel = f.label(); } });
       var pageH = d.pageH() - (lay.marginT - 10) - (lay.marginB - 10);
